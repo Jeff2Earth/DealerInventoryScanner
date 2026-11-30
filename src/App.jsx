@@ -271,7 +271,7 @@ const SPANISH_TO_ENGLISH = {
 function translateSpanishTerms(t) {
   let out = t;
   // "25 mil" -> "25k", attached directly (no space) so it's consumed
-  // cleanly by the price/mileage regexes the same way "30 grand" is.
+  // cleanly by the price/mileage regexes the same way "30 thousand" is.
   out = out.replace(/(\d[\d,]*)\s*(?:mil|mill)\b/gi, "$1k");
   // Multi-word phrases first, so e.g. "menos de" becomes "under" as a whole
   // before any single-word pass could partially match inside it.
@@ -290,10 +290,11 @@ function parseVoiceTranscript(transcript, voiceLang) {
   let t = " " + transcript.toLowerCase().trim() + " ";
   if (voiceLang && voiceLang.startsWith("es")) t = translateSpanishTerms(t);
   t = fixPhoneticModelNames(t);
-  // "30 grand" / "30,000 grand" -> "30k", so the price patterns below (which
-  // already handle the "k" suffix) consume the whole phrase instead of
-  // leaving the word "grand" behind as leftover search text.
-  t = t.replace(/(\d[\d,]*)\s*grand\b/gi, "$1k");
+  // Prices are spoken as "thousand" or "k" only. "Grand" is NOT treated as
+  // a price word, because it's part of model names ("24 Grand Highlander"
+  // means a 2024 Grand Highlander, not a $24k Highlander).
+  // "30 thousand" / "30,000 thousand" -> "30k" so the price patterns below
+  // (which already handle the "k" suffix) consume the whole phrase.
   t = t.replace(/(\d[\d,]*)\s*thousand\b/gi, "$1k");
   // Common phrasings for "under"/"over" — normalized to the one word the
   // price/mileage regexes already look for, so e.g. "less than 30000" gets
