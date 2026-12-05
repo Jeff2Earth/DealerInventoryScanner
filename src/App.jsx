@@ -597,6 +597,12 @@ function getBasicColor(colorText) {
   return matches.length ? matches.join(" ") : null;
 }
 
+// Nicknames people say or type that differ from how inventory spells the word.
+const SEARCH_WORD_ALIASES = {
+  chevy: "chevrolet",
+  chev: "chevrolet",
+};
+
 const MODEL_WORD_SHORTENINGS = {
   "technology": "Tech",
   "premium": "Prem",
@@ -1406,7 +1412,8 @@ export default function LotLedger() {
             const compactCandidate = candidate.replace(/[^a-z0-9]/gi, "");
             return haystack.includes(candidate) || (compactCandidate && haystackCompact.includes(compactCandidate));
           };
-          return matchOne(t) || matchOne(abbreviated);
+          const nickname = (SEARCH_WORD_ALIASES[t.toLowerCase()] || "").toLowerCase();
+          return matchOne(t) || matchOne(abbreviated) || matchOne(nickname);
         }));
         if (!matches) return false;
       }
