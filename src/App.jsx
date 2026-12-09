@@ -293,9 +293,9 @@ function parseVoiceTranscript(transcript, voiceLang) {
   // Prices are spoken as "thousand" or "k" only. "Grand" is NOT treated as
   // a price word, because it's part of model names ("24 Grand Highlander"
   // means a 2024 Grand Highlander, not a $24k Highlander).
-  // "30 thousand" / "30,000 thousand" -> "30k" so the price patterns below
-  // (which already handle the "k" suffix) consume the whole phrase.
-  t = t.replace(/(\d[\d,]*)\s*thousand\b/gi, "$1k");
+  // Spoken-number rule: "k" is always PRICE ("under 40k"); "thousand" is
+  // always MILEAGE ("under 80 thousand miles" -> "under 80000 miles").
+  t = t.replace(/(\d[\d,]*)\s*thousand\b(?:\s*miles?\b)?/gi, (_, n) => ` ${parseInt(n.replace(/,/g, ""), 10) * 1000} miles `);
   // Common phrasings for "under"/"over" — normalized to the one word the
   // price/mileage regexes already look for, so e.g. "less than 30000" gets
   // its threshold recognized (and the words "less than" consumed) instead
@@ -306,7 +306,18 @@ function parseVoiceTranscript(transcript, voiceLang) {
   const patch = {};
   let m;
 
-  // Price range / thresholds first, so those digits can't also get picked
+  // Mileage threshold first ("under 80,000 miles"), so its digits can never
+  // be backtracked into a price like "80,00" by the price patterns below.
+  if ((m = t.match(/under\s+(\d[\d,]*k?)\s*(?:miles?|mi)\b/))) {
+    patch.odoMax = String(wordsToNumber(m[1]) ?? "");
+    t = t.replace(m[0], " ");
+  } else if ((m = t.match(/\b(\d[\d,]*k?)\s*(?:miles?|mi)\b/))) {
+    // "80 thousand miles" with no "under" is still read as a mileage ceiling.
+    patch.odoMax = String(wordsToNumber(m[1]) ?? "");
+    t = t.replace(m[0], " ");
+  }
+
+  // Price range / thresholds, so those digits can't also get picked
   // up by the year check below.
   if ((m = t.match(/(?:price\s*max|max\s*price)\s*(\d[\d,]*k?)/))) {
     patch.priceMax = String(wordsToNumber(m[1]) ?? "");
@@ -318,10 +329,10 @@ function parseVoiceTranscript(transcript, voiceLang) {
     patch.priceMin = String(wordsToNumber(m[1]) ?? "");
     patch.priceMax = String(wordsToNumber(m[2]) ?? "");
     t = t.replace(m[0], " ");
-  } else if ((m = t.match(/under\s+(\d[\d,]*k?)(?!\s*(?:miles?|mi\b))/))) {
+  } else if ((m = t.match(/under\s+(\d[\d,]*k?)(?![\d,]|\s*(?:miles?|mi\b))/))) {
     patch.priceMax = String(wordsToNumber(m[1]) ?? "");
     t = t.replace(m[0], " ");
-  } else if ((m = t.match(/over\s+(\d[\d,]*k?)/))) {
+  } else if ((m = t.match(/over\s+(\d[\d,]*k?)(?![\d,]|\s*(?:miles?|mi\b))/))) {
     patch.priceMin = String(wordsToNumber(m[1]) ?? "");
     t = t.replace(m[0], " ");
   } else if ((m = t.match(/\b(\d[\d,]*k)\b(?!\s*(?:miles?|mi\b))/))) {
