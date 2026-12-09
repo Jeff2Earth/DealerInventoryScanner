@@ -306,6 +306,38 @@ function parseVoiceTranscript(transcript, voiceLang) {
   const patch = {};
   let m;
 
+  // Speech-to-text sometimes clips the "d" off a leading "used".
+  t = t.replace(/^\s*use\s+(?=[a-z0-9])/, " used ");
+
+  // Year direction words. Done first so those digits are never mistaken for
+  // a price or an exact year: "before 2024" -> 2023 and older, "after 2021"
+  // -> 2022 and newer, "2020 to 2023" / "2020 or newer" / "since 2020".
+  {
+    const toYear = (n) => { let y = parseInt(n, 10); if (y < 100) y = y < 50 ? 2000 + y : 1900 + y; return y; };
+    const okYear = (y) => y >= 1990 && y <= 2035;
+    const Y = "(20\\d{2}|19\\d{2}|\\d{2})(?![\\d,]|\\s*(?:k\\b|miles?|mi\\b|thousand|grand))";
+    let ym;
+    if ((ym = t.match(new RegExp("\\b(?:between|from)?\\s*(20\\d{2}|19\\d{2})\\s*(?:to|through|thru|-|and)\\s*(20\\d{2}|19\\d{2})\\b")))) {
+      const a = toYear(ym[1]), b = toYear(ym[2]);
+      if (okYear(a) && okYear(b)) { patch.yearMin = String(Math.min(a, b)); patch.yearMax = String(Math.max(a, b)); t = t.replace(ym[0], " "); }
+    } else if ((ym = t.match(new RegExp("\\b(?:before|prior to|older than|earlier than)\\s+" + Y)))) {
+      const y = toYear(ym[1]);
+      if (okYear(y)) { patch.yearMax = String(y - 1); t = t.replace(ym[0], " "); }
+    } else if ((ym = t.match(new RegExp("\\b(?:after|newer than|later than)\\s+" + Y)))) {
+      const y = toYear(ym[1]);
+      if (okYear(y)) { patch.yearMin = String(y + 1); t = t.replace(ym[0], " "); }
+    } else if ((ym = t.match(new RegExp("\\b(?:since|starting in|starting with)\\s+" + Y)))) {
+      const y = toYear(ym[1]);
+      if (okYear(y)) { patch.yearMin = String(y); t = t.replace(ym[0], " "); }
+    } else if ((ym = t.match(new RegExp("\\b" + Y + "\\s*(?:or|and)\\s*(?:newer|later|up|plus|above)\\b")))) {
+      const y = toYear(ym[1]);
+      if (okYear(y)) { patch.yearMin = String(y); t = t.replace(ym[0], " "); }
+    } else if ((ym = t.match(new RegExp("\\b" + Y + "\\s*(?:or|and)\\s*(?:older|earlier|below|under)\\b")))) {
+      const y = toYear(ym[1]);
+      if (okYear(y)) { patch.yearMax = String(y); t = t.replace(ym[0], " "); }
+    }
+  }
+
   // Mileage threshold first ("under 80,000 miles"), so its digits can never
   // be backtracked into a price like "80,00" by the price patterns below.
   if ((m = t.match(/under\s+(\d[\d,]*k?)\s*(?:miles?|mi)\b/))) {
@@ -364,7 +396,7 @@ function parseVoiceTranscript(transcript, voiceLang) {
 
   // Year — two-digit shorthand ("26") or full ("2026"). Runs after price
   // and mileage are stripped out above so it can't grab those digits.
-  if ((m = t.match(/\b(20\d{2}|\d{2})\b/))) {
+  if (patch.yearMin === undefined && patch.yearMax === undefined && (m = t.match(/\b(20\d{2}|\d{2})\b/))) {
     let y = parseInt(m[1], 10);
     if (y < 100) y = y < 50 ? 2000 + y : 1900 + y; // adjust cutoff as your inventory ages
     if (y >= 1990 && y <= 2035) {
