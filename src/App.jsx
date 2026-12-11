@@ -48,7 +48,8 @@ function parseMoney(v) {
 const APP_PASSWORD = "MMTROCKS";
 
 const PRICE_MARKUP = 2598; // LIST: $2,000 markup + $598 dealer/tag/title fee
-const BUMP_MARKUP = 4598;  // BUMP: $4,000 markup + $598 dealer/tag/title fee
+const BUMP_MARKUP = 4598;  // BUMP: LIST + another $2,000
+const NET_FEE = 598;       // NET: actual price + $598 dealer/tag/title fee (used cars)
 function markUpPrice(price, isNew) {
   if (price === null) return null;
   return isNew ? price : price + PRICE_MARKUP; // no markup on new vehicles
@@ -63,9 +64,9 @@ function markUpPrice(price, isNew) {
 // car's value (negative equity built in). Colored in three tiers at
 // display time: green below 120%, yellow 120–130%, orange/red at 131%+.
 function subprimeRatio(r) {
-  if (r.jdPower === null || r.jdPower === undefined || r.jdPower === 0) return null;
+  if (r.book === null || r.book === undefined || r.book === 0) return null;
   if (r.rawPrice === null || r.rawPrice === undefined) return null;
-  return (r.rawPrice * 1.07) / r.jdPower;
+  return r.rawPrice / r.book;
 }
 
 // New stock numbers are usually exactly 5 numeric digits (e.g. "60528").
@@ -725,9 +726,9 @@ function normalizeLegacyRow(r) {
 // "2024 Toyota Corolla LE" -> { year: 2024, make: "Toyota", model: "Corolla LE" }
 function parseVehicleString(vehicle) {
   const s = (vehicle || "").toString().trim();
-  const m = s.match(/^(\d{4})\s+(\S+)\s+(.*)$/);
+  const m = s.match(/^(\d{4})\s+(\S+)(?:\s+(.*))?$/);
   if (!m) return { year: null, make: "", model: s };
-  return { year: parseInt(m[1], 10), make: m[2], model: m[3].trim() };
+  return { year: parseInt(m[1], 10), make: m[2], model: (m[3] || "").trim() };
 }
 
 function normalizeKey(k) {
@@ -834,6 +835,53 @@ function normalizePricingViewRow(row) {
   };
 }
 
+// "Inventory View" export (the vAuto Inventory page's Excel button). It has
+// Vehicle, Body, Stock #, VIN, Odometer, Color, Age, Price, Book, Certified and
+// the Carfax recall flag, but no Class / Engine / Drivetrain / Inventory Date /
+// New-Used columns, so: Type comes from the Body text (then the model name),
+// Days comes straight from Age, and New/Used comes from the stock number.
+// Detected by having both a "Book" and an "Age" column.
+function typeFromBody(body, model) {
+  const b = (body || "").toString();
+  if (/pickup|crew\s?cab|double cab|crewmax|supercrew|extended cab|regular cab|access cab/i.test(b)) return "Truck";
+  if (/sport utility/i.test(b)) return "SUV";
+  if (/passenger van|minivan/i.test(b)) return "Minivan";
+  if (/hatchback/i.test(b)) return "Hatchback";
+  if (/sedan/i.test(b)) return "Sedan";
+  if (/convertible/i.test(b)) return "Convertible";
+  if (/coupe/i.test(b)) return "Coupe";
+  return classifyType(model);
+}
+function normalizeInventoryViewRow(row) {
+  const { year, make, model } = parseVehicleString(getField(row, "vehicle"));
+  const certifiedVal = (getField(row, "certified") || "").toString();
+  const stockVal = getField(row, "stock #") ?? "";
+  const condition = realCondition(row) || (isNewStockNumber(stockVal) ? "new" : "used");
+  const resolvedPrice = parseMoney(getField(row, "price")) ?? parseMoney(getField(row, "pending price"));
+  const recallVal = (getField(row, "carfax has manufacturer recall") || "").toString().trim();
+  return {
+    stock: stockVal,
+    year,
+    make: shortenMake(make),
+    model: shortenModelWords(model),
+    type: typeFromBody(getField(row, "body"), model),
+    desc: (getField(row, "body") || "").toString(),
+    status: "",
+    color: (getField(row, "color") || "").toString().trim(),
+    odometer: parseNum(getField(row, "odometer")),
+    vin: (getField(row, "vin") || "").toString().trim().toUpperCase(),
+    days: parseNum(getField(row, "age")),
+    price: markUpPrice(resolvedPrice, condition === "new"),
+    rawPrice: resolvedPrice,
+    priceMarked: true,
+    condition,
+    certified: /^y/i.test(certifiedVal.trim()),
+    recall: /^y/i.test(recallVal) ? "Open" : "",
+    drivetrain: "",
+    book: parseMoney(getField(row, "book")),
+  };
+}
+
 // Real stock numbers on this lot are short (e.g. "60593", "P7362",
 // "60438A"). Anything containing "*" or longer than 9 characters is treated
 // as a stale factory/order allocation placeholder rather than a vehicle
@@ -877,6 +925,9 @@ async function extractRows(file) {
   const json = XLSX.utils.sheet_to_json(sheet, { defval: "" });
   if (json.length && getField(json[0], "inventory date") !== undefined) {
     return json.map(normalizePricingViewRow).filter((r) => r.vin && !isStaleAllocation(r)).map(applyLoanerRule).filter(Boolean);
+  }
+  if (json.length && getField(json[0], "book") !== undefined && getField(json[0], "age") !== undefined) {
+    return json.map(normalizeInventoryViewRow).filter((r) => r.vin && !isStaleAllocation(r)).map(applyLoanerRule).filter(Boolean);
   }
   return json.map(normalizePricingRow).filter((r) => r.vin && !isStaleAllocation(r)).map(applyLoanerRule).filter(Boolean);
 }
@@ -1390,9 +1441,9 @@ export default function LotLedger() {
   const scanDates = useMemo(() => Array.from(new Set(records.map((r) => r.scanDate).filter(Boolean))).sort().reverse(), [records]);
 
   // One source of truth for whichever used-car price the user is viewing.
-  // LIST = actual sheet/Internet price + $2,598.
-  // BUMP = actual sheet/Internet price + $4,598.
-  // NET = actual sheet/Internet price with no markup.
+  // NET = actual sheet/Internet price + $598.
+  // LIST = NET + $2,000 (price + $2,598).
+  // BUMP = LIST + $2,000 (price + $4,598).
   // New vehicles receive no markup in any mode.
   function activePrice(r) {
     const storedList = parseMoney(r.price);
@@ -1420,19 +1471,19 @@ export default function LotLedger() {
     else if (raw !== null) basePrice = raw;
 
     if (basePrice === null) return null;
-    if (priceMode === "net") return basePrice;
+    if (priceMode === "net") return basePrice + NET_FEE;
     return basePrice + (priceMode === "bump" ? BUMP_MARKUP : PRICE_MARKUP);
   }
 
-  // LTV follows the currently selected used-car price mode using the same
-  // formula as before: (selected price × 1.07) ÷ J.D. Power trade-in value.
+  // LTV follows the currently selected used-car price mode:
+  // selected price ÷ Book value (Book comes straight from the vAuto export).
   // New vehicles intentionally show no LTV/SubP value.
   function activeSubprimeRatio(r) {
     if (isNewVehicle(r)) return null;
-    if (r.jdPower === null || r.jdPower === undefined || r.jdPower === 0) return null;
+    if (r.book === null || r.book === undefined || r.book === 0) return null;
     const price = activePrice(r);
     if (price === null || price === undefined) return null;
-    return (price * 1.07) / r.jdPower;
+    return price / r.book;
   }
 
   const filtered = useMemo(() => {
@@ -1442,7 +1493,7 @@ export default function LotLedger() {
         const exteriorColor = r.color ? r.color.split(" / ")[0] : r.color;
         const haystack = [
           r.stock, r.year, r.make, r.model, r.type, r.desc, r.status, r.recall,
-          exteriorColor, getBasicColor(exteriorColor), r.drivetrain, getEngineSearchTerms(r.drivetrain), r.odometer, r.vin, r.days, activePrice(r), r.jdPower, r.certified ? "certified" : "",
+          exteriorColor, getBasicColor(exteriorColor), r.drivetrain, getEngineSearchTerms(r.drivetrain), r.odometer, r.vin, r.days, activePrice(r), r.book, r.certified ? "certified" : "",
           isNewVehicle(r) ? "new" : "used pre-owned preowned",
         ]
           .filter((v) => v !== null && v !== undefined)
@@ -1930,7 +1981,7 @@ export default function LotLedger() {
                         ? "LIST: Internet price + $2,598. Tap for BUMP."
                         : priceMode === "bump"
                           ? "BUMP: Internet price + $4,598. Tap for NET."
-                          : "NET: actual Internet price. Tap for LIST."}
+                          : "NET: Internet price + $598. Tap for LIST."}
                       style={{
                         background: priceMode === "bump" ? "#3FA796" : priceMode === "list" ? "#D4A72C" : "#C1502E",
                         border: `1px solid ${priceMode === "bump" ? "#62C2B1" : priceMode === "list" ? "#F2C94C" : "#E06B4B"}`,
@@ -1982,7 +2033,7 @@ export default function LotLedger() {
                         ? "LIST: Internet price + $2,598. Tap for BUMP."
                         : priceMode === "bump"
                           ? "BUMP: Internet price + $4,598. Tap for NET."
-                          : "NET: actual Internet price. Tap for LIST."}
+                          : "NET: Internet price + $598. Tap for LIST."}
                       style={{
                         background: priceMode === "bump" ? "#3FA796" : priceMode === "list" ? "#D4A72C" : "#C1502E",
                         border: `1px solid ${priceMode === "bump" ? "#62C2B1" : priceMode === "list" ? "#F2C94C" : "#E06B4B"}`,
