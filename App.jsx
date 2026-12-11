@@ -2054,23 +2054,22 @@ export default function LotLedger() {
                   <col style={{ width: "62px" }} />  {/* Price */}
                   <col style={{ width: "50px" }} />  {/* Odo */}
                   <col style={{ width: "62px" }} />  {/* Color */}
+                  <col style={{ width: "42px" }} />  {/* Type */}
                   <col style={{ width: "58px" }} />  {/* Engine/Drivetrain */}
                   <col style={{ width: "90px" }} />  {/* VIN */}
                   <col style={{ width: "28px" }} />  {/* Cert */}
-                  <col style={{ width: "48px" }} />  {/* Recall */}
-                  <col style={{ width: "42px" }} />  {/* Type */}
                   {!customerView && <col style={{ width: "36px" }} /> /* Days */}
                   {!customerView && <col style={{ width: "48px" }} /> /* LTV */}
+                  <col style={{ width: "48px" }} />  {/* Recall */}
                 </colgroup>
                 <thead>
                   <tr ref={headRowRef} style={{ position: "sticky", top: 0, background: "#1F2228", zIndex: 56 }}>
                     {[
                       ["year", "Year"], ["make", "Make"], ["stock", "Stock"], ["model", "Model"],
-                      ["price", "Price"], ["odometer", "Odo"], ["color", "Color"], ["drivetrain", "Engine/Drivetrain"],
+                      ["price", "Price"], ["odometer", "Odo"], ["color", "Color"], ["type", "Type"], ["drivetrain", "Engine/Drivetrain"],
                       ["vin", "VIN"],
                       ["certified", "Cert"],
-                      ["recall", "Recall"],
-                      ["type", "Type"], ["days", "Days"], ["subprime", "LTV"],
+                      ["days", "Days"], ["subprime", "LTV"], ["recall", "Recall"],
                     ].filter(([field]) => !(customerView && (field === "days" || field === "subprime"))).map(([field, label]) => (
                       <th key={field} className="lg-th" onClick={() => toggleSort(field)}
                         style={{
@@ -2113,15 +2112,10 @@ export default function LotLedger() {
                           r.color
                         )}
                       </td>
+                      <td style={{ padding: "4px 5px", color: "#9A9C9E" }}>{r.type}</td>
                       <td style={{ padding: "4px 5px", color: "#9A9C9E" }}>{r.drivetrain}</td>
                       <td className="lg-mono" style={{ padding: "4px 5px", fontSize: 12, wordBreak: "break-all" }}>{r.vin}</td>
                       <td style={{ padding: "4px 5px" }}>{r.certified ? "Yes" : ""}</td>
-                      <td style={{ padding: "4px 5px" }}>
-                        {r.recall && (
-                          <span style={{ color: /open/i.test(r.recall) ? "#C1502E" : "#3FA796", fontWeight: 600 }}>{r.recall}</span>
-                        )}
-                      </td>
-                      <td style={{ padding: "4px 5px", color: "#9A9C9E" }}>{r.type}</td>
                       {!customerView && <td className="lg-mono" style={{ padding: "4px 5px", color: "#9A9C9E" }}>{r.days ?? ""}</td>}
                       {!customerView && (
                       <td className="lg-mono" style={{ padding: "4px 5px" }}>
@@ -2140,6 +2134,11 @@ export default function LotLedger() {
                         })()}
                       </td>
                       )}
+                      <td style={{ padding: "4px 5px" }}>
+                        {r.recall && (
+                          <span style={{ color: /open/i.test(r.recall) ? "#C1502E" : "#3FA796", fontWeight: 600 }}>{r.recall}</span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
