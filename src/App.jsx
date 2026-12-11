@@ -408,7 +408,12 @@ function parseVoiceTranscript(transcript, voiceLang) {
 
   // Certified / condition
   if (/\bcertified\b/.test(t)) patch.certifiedOnly = true;
-  if (/\bused\b|\bpre-?owned\b/.test(t)) patch.condition = "used";
+  // "used", "pre-owned", "preowned", "pre owned" and "previously owned" all mean the same thing.
+  const USED_WORDS = /\bused\b|\bpre[\s-]?owned\b|\bpreviously\s+owned\b/g;
+  if (USED_WORDS.test(t)) {
+    patch.condition = "used";
+    t = t.replace(USED_WORDS, " ");
+  }
   if (/\bnew\b/.test(t) && !/\bnews\b/.test(t)) patch.condition = "new";
 
   // Color / body-type slang -> canonical words your data already contains,
@@ -1048,7 +1053,8 @@ export default function LotLedger() {
   const [showFilters, setShowFilters] = useState(() => loadUIState().showFilters ?? false);
   // Client View hides the internal-only columns (Days, LTV) so the screen
   // can be turned toward a customer.
-  const [customerView, setCustomerView] = useState(() => loadUIState().customerView ?? false);
+  // Client View always starts ON when the app opens (tap the button to show Days and LTV).
+  const [customerView, setCustomerView] = useState(true);
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [exportHref, setExportHref] = useState(null);
   const [exportName, setExportName] = useState("");
@@ -1437,7 +1443,7 @@ export default function LotLedger() {
         const haystack = [
           r.stock, r.year, r.make, r.model, r.type, r.desc, r.status, r.recall,
           exteriorColor, getBasicColor(exteriorColor), r.drivetrain, getEngineSearchTerms(r.drivetrain), r.odometer, r.vin, r.days, activePrice(r), r.jdPower, r.certified ? "certified" : "",
-          isNewVehicle(r) ? "new" : "used pre-owned",
+          isNewVehicle(r) ? "new" : "used pre-owned preowned",
         ]
           .filter((v) => v !== null && v !== undefined)
           .join(" ")
