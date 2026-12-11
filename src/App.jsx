@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo, useEffect } from "react";
+import { useState, useRef, useMemo, useEffect, useLayoutEffect } from "react";
 import * as XLSX from "xlsx";
 import { Upload, Search, Trash2, ChevronUp, ChevronDown, Loader2, AlertTriangle, X, Gauge, FileSpreadsheet, Download, FolderOpen, Mic } from "lucide-react";
 
@@ -894,6 +894,14 @@ function recordsToCSV(records) {
   return lines.join("\n");
 }
 
+// Year / Make / Stock / Model stay pinned on the left while the rest of the
+// table scrolls sideways. These offsets are the running total of the first
+// columns' widths in <colgroup> (34, 40, 44), so change them together.
+const STICKY_LEFT = { year: 0, make: 34, stock: 74, model: 118 };
+function stickyCell(left) {
+  return { position: "sticky", left, zIndex: 2, background: "inherit" };
+}
+
 function MultiSelect({ label, options, selected, onChange }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
@@ -1038,12 +1046,17 @@ export default function LotLedger() {
     return ["list", "bump", "net"].includes(savedMode) ? savedMode : "list";
   });
   const [showFilters, setShowFilters] = useState(() => loadUIState().showFilters ?? false);
+  // Client View hides the internal-only columns (Days, LTV) so the screen
+  // can be turned toward a customer.
+  const [customerView, setCustomerView] = useState(() => loadUIState().customerView ?? false);
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [exportHref, setExportHref] = useState(null);
   const [exportName, setExportName] = useState("");
   const fileInputRef = useRef(null);
   const scrollRef = useRef(null);
   const tableRef = useRef(null);
+  const headRowRef = useRef(null);
+  const [stickyLefts, setStickyLefts] = useState(STICKY_LEFT);
   const headerRef = useRef(null);
   const [headerHeight, setHeaderHeight] = useState(0);
   const [isLandscape, setIsLandscape] = useState(() => window.innerWidth > window.innerHeight);
@@ -1520,12 +1533,22 @@ export default function LotLedger() {
     try {
       const prev = loadUIState();
       localStorage.setItem("lot-ledger-ui-state", JSON.stringify({
-        ...prev, filters, sortField, sortDir, showFilters, priceMode,
+        ...prev, filters, sortField, sortDir, showFilters, priceMode, customerView,
       }));
     } catch {
       // Storage can fail (quota, private browsing); losing this is fine.
     }
-  }, [filters, sortField, sortDir, showFilters, priceMode]);
+  }, [filters, sortField, sortDir, showFilters, priceMode, customerView]);
+
+  // Pinned columns (Year/Make/Stock/Model): measure their real rendered widths
+  // so each one sticks exactly against the previous one (no gap or overlap).
+  useLayoutEffect(() => {
+    const cells = headRowRef.current?.children;
+    if (!cells || cells.length < 4) return;
+    const w = [0, 1, 2].map((i) => cells[i].getBoundingClientRect().width);
+    const next = { year: 0, make: w[0], stock: w[0] + w[1], model: w[0] + w[1] + w[2] };
+    setStickyLefts((prev) => (Math.abs(prev.make - next.make) < 0.25 && Math.abs(prev.stock - next.stock) < 0.25 && Math.abs(prev.model - next.model) < 0.25 ? prev : next));
+  });
 
   // Restores scroll position once, after the list has rendered — needs a
   // brief delay since the page's scrollable height isn't final until the
@@ -1946,7 +1969,7 @@ export default function LotLedger() {
                     <input className="lg-input" type="number" placeholder="Price max ($)" value={filters.priceMax}
                       onChange={(e) => setFilters((f) => ({ ...f, priceMax: e.target.value }))} />
                   </div>
-                  <div style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", justifyContent: "center", gap: 16, marginTop: 2, marginLeft: 32, width: "calc(100% - 32px)", flexWrap: "wrap", position: "relative" }}>
+                  <div style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", justifyContent: "center", gap: 16, marginTop: 2, marginLeft: 32, width: "calc(100% - 32px)", paddingLeft: 66, boxSizing: "border-box", flexWrap: "wrap", position: "relative" }}>
                     <button
                       onClick={() => setPriceMode((m) => (m === "list" ? "bump" : m === "bump" ? "net" : "list"))}
                       title={priceMode === "list"
@@ -1973,11 +1996,19 @@ export default function LotLedger() {
                     >
                       {filters.condition === "all" ? "All" : filters.condition === "used" ? "Used" : "New"}
                     </button>
-                    <label style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 15 }}>
-                      <input type="checkbox" checked={filters.certifiedOnly}
-                        onChange={(e) => setFilters((f) => ({ ...f, certifiedOnly: e.target.checked }))} />
-                      Certified
-                    </label>
+                    <button
+                      onClick={() => setCustomerView((v) => !v)}
+                      title={customerView ? "Client View is ON: Days and LTV are hidden. Tap to show them." : "Tap to hide Days and LTV before showing a client."}
+                      style={{
+                        background: customerView ? "#3FA796" : "none",
+                        border: `1px solid ${customerView ? "#62C2B1" : "#3A3F49"}`,
+                        color: customerView ? "#12211E" : "#9A9C9E",
+                        fontWeight: customerView ? 700 : 400,
+                        borderRadius: 6, padding: "5px 10px", fontSize: 13.5, cursor: "pointer",
+                      }}
+                    >
+                      Client View
+                    </button>
                     <button
                       onClick={() => setFilters({
                         search: "", make: [], model: [], type: [], status: [], recall: [], scanDate: [],
@@ -2024,25 +2055,30 @@ export default function LotLedger() {
                   <col style={{ width: "50px" }} />  {/* Odo */}
                   <col style={{ width: "62px" }} />  {/* Color */}
                   <col style={{ width: "58px" }} />  {/* Engine/Drivetrain */}
-                  <col style={{ width: "48px" }} />  {/* LTV */}
+                  {!customerView && <col style={{ width: "36px" }} /> /* Days */}
                   <col style={{ width: "90px" }} />  {/* VIN */}
                   <col style={{ width: "28px" }} />  {/* Cert */}
-                  <col style={{ width: "42px" }} />  {/* Type */}
-                  <col style={{ width: "32px" }} />  {/* Days */}
                   <col style={{ width: "48px" }} />  {/* Recall */}
+                  <col style={{ width: "42px" }} />  {/* Type */}
+                  {!customerView && <col style={{ width: "48px" }} /> /* LTV */}
                 </colgroup>
                 <thead>
-                  <tr style={{ position: "sticky", top: 0, background: "#1F2228", zIndex: 56 }}>
+                  <tr ref={headRowRef} style={{ position: "sticky", top: 0, background: "#1F2228", zIndex: 56 }}>
                     {[
                       ["year", "Year"], ["make", "Make"], ["stock", "Stock"], ["model", "Model"],
                       ["price", "Price"], ["odometer", "Odo"], ["color", "Color"], ["drivetrain", "Engine/Drivetrain"],
-                      ["subprime", "LTV"],
+                      ["days", "Days"],
                       ["vin", "VIN"],
                       ["certified", "Cert"],
-                      ["type", "Type"], ["days", "Days"], ["recall", "Recall"],
-                    ].map(([field, label]) => (
+                      ["recall", "Recall"],
+                      ["type", "Type"], ["subprime", "LTV"],
+                    ].filter(([field]) => !(customerView && (field === "days" || field === "subprime"))).map(([field, label]) => (
                       <th key={field} className="lg-th" onClick={() => toggleSort(field)}
-                        style={{ textAlign: "left", padding: "7px 5px", color: "#9A9C9E", fontWeight: 600, borderBottom: "1px solid #3A3F49" }}>
+                        style={{
+                          textAlign: "left", padding: "7px 5px", color: "#9A9C9E", fontWeight: 600, borderBottom: "1px solid #3A3F49",
+                          ...(stickyLefts[field] !== undefined ? { position: "sticky", left: stickyLefts[field], zIndex: 3, background: "#1F2228" } : {}),
+                          ...(field === "model" ? { borderRight: "1px solid #3A3F49" } : {}),
+                        }}>
                         {label} <SortIcon field={field} />
                       </th>
                     ))}
@@ -2051,9 +2087,9 @@ export default function LotLedger() {
                 <tbody key={priceMode}>
                   {filtered.map((r, i) => (
                     <tr key={r.vin + r.scanDate + i} className="lg-row" style={{ background: i % 2 ? "#22252B" : "#24272E" }}>
-                      <td style={{ padding: "4px 5px" }}>{r.year}</td>
-                      <td style={{ padding: "4px 5px", whiteSpace: "nowrap" }}>{r.make}</td>
-                      <td className="lg-mono" style={{ padding: "4px 5px" }}>
+                      <td style={{ padding: "4px 5px", ...stickyCell(0) }}>{r.year}</td>
+                      <td style={{ padding: "4px 5px", whiteSpace: "nowrap", ...stickyCell(stickyLefts.make) }}>{r.make}</td>
+                      <td className="lg-mono" style={{ padding: "4px 5px", ...stickyCell(stickyLefts.stock) }}>
                         <a
                           href={`https://www.miltonmartintoyota.com/${isNewVehicle(r) ? "new-vehicles" : "used-vehicles"}/?q=${encodeURIComponent(r.stock)}`}
                           target="_blank"
@@ -2063,7 +2099,7 @@ export default function LotLedger() {
                           {r.stock}
                         </a>
                       </td>
-                      <td style={{ padding: "4px 5px" }}>
+                      <td style={{ padding: "4px 5px", ...stickyCell(stickyLefts.model), borderRight: "1px solid #3A3F49" }}>
                         {modelLineBreakParts(r.model).map((part, pi) => (
                           <span key={pi}>{pi > 0 && <br />}{part}</span>
                         ))}
@@ -2079,6 +2115,16 @@ export default function LotLedger() {
                         )}
                       </td>
                       <td style={{ padding: "4px 5px", color: "#9A9C9E" }}>{r.drivetrain}</td>
+                      {!customerView && <td className="lg-mono" style={{ padding: "4px 5px", color: "#9A9C9E" }}>{r.days ?? ""}</td>}
+                      <td className="lg-mono" style={{ padding: "4px 5px", fontSize: 12, wordBreak: "break-all" }}>{r.vin}</td>
+                      <td style={{ padding: "4px 5px" }}>{r.certified ? "Yes" : ""}</td>
+                      <td style={{ padding: "4px 5px" }}>
+                        {r.recall && (
+                          <span style={{ color: /open/i.test(r.recall) ? "#C1502E" : "#3FA796", fontWeight: 600 }}>{r.recall}</span>
+                        )}
+                      </td>
+                      <td style={{ padding: "4px 5px", color: "#9A9C9E" }}>{r.type}</td>
+                      {!customerView && (
                       <td className="lg-mono" style={{ padding: "4px 5px" }}>
                         {(() => {
                           const ratio = activeSubprimeRatio(r);
@@ -2094,15 +2140,7 @@ export default function LotLedger() {
                           );
                         })()}
                       </td>
-                      <td className="lg-mono" style={{ padding: "4px 5px", fontSize: 12, wordBreak: "break-all" }}>{r.vin}</td>
-                      <td style={{ padding: "4px 5px" }}>{r.certified ? "Yes" : ""}</td>
-                      <td style={{ padding: "4px 5px", color: "#9A9C9E" }}>{r.type}</td>
-                      <td className="lg-mono" style={{ padding: "4px 5px", color: "#9A9C9E" }}>{r.days ?? ""}</td>
-                      <td style={{ padding: "4px 5px" }}>
-                        {r.recall && (
-                          <span style={{ color: /open/i.test(r.recall) ? "#C1502E" : "#3FA796", fontWeight: 600 }}>{r.recall}</span>
-                        )}
-                      </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
