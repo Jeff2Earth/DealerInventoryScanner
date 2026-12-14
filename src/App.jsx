@@ -891,6 +891,9 @@ function normalizeInventoryViewRow(row) {
     recall: /^y/i.test(recallVal) ? "Open" : "",
     drivetrain: engine && drivetrainType ? `${engine}/${drivetrainType}` : (engine || drivetrainType),
     book: parseMoney(getField(row, "book")),
+    // vAuto's own Markup column (can be negative). Used cars only; shown only
+    // after the secret double-tap on "Lot" in the banner.
+    markup: condition === "used" ? parseMoney(getField(row, "markup")) : null,
   };
 }
 
@@ -1125,6 +1128,18 @@ export default function LotLedger() {
   const scrollRef = useRef(null);
   const tableRef = useRef(null);
   const headRowRef = useRef(null);
+  // Secret: double-tap the word "Lot" in the banner to show/hide the Markup column.
+  const [showMarkup, setShowMarkup] = useState(false);
+  const lastLotTap = useRef(0);
+  function handleLotTap() {
+    const now = Date.now();
+    if (now - lastLotTap.current < 450) {
+      lastLotTap.current = 0;
+      setShowMarkup((v) => !v);
+    } else {
+      lastLotTap.current = now;
+    }
+  }
   const [stickyLefts, setStickyLefts] = useState(STICKY_LEFT);
   const headerRef = useRef(null);
   const [headerHeight, setHeaderHeight] = useState(0);
@@ -1878,7 +1893,17 @@ export default function LotLedger() {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
           <Gauge size={22} color="#E8C468" />
           <h1 className="lg-display" style={{ fontSize: 21, fontWeight: 700, margin: 0, letterSpacing: 2, color: "#E8C468", textTransform: "uppercase" }}>
-            The Lot Ledger
+            The{" "}
+            <span
+              onClick={handleLotTap}
+              style={{
+                display: "inline-block", position: "relative", zIndex: 1,
+                padding: "12px 14px", margin: "-12px -14px",
+                userSelect: "none", WebkitUserSelect: "none",
+                WebkitTapHighlightColor: "transparent", touchAction: "manipulation",
+              }}
+            >Lot</span>{" "}
+            Ledger
           </h1>
         </div>
         <div style={{ fontSize: 11, color: "#7A7565", marginTop: 6 }}>
@@ -2130,6 +2155,7 @@ export default function LotLedger() {
                   {!customerView && <col style={{ width: "36px" }} /> /* Days */}
                   {!customerView && <col style={{ width: "48px" }} /> /* LTV */}
                   <col style={{ width: "48px" }} />  {/* Recall */}
+                  {showMarkup && <col style={{ width: "62px" }} /> /* Markup (secret) */}
                 </colgroup>
                 <thead>
                   <tr ref={headRowRef} style={{ position: "sticky", top: 0, background: "#1F2228", zIndex: 56 }}>
@@ -2138,8 +2164,8 @@ export default function LotLedger() {
                       ["price", "Price"], ["odometer", "Odo"], ["color", "Color"], ["type", "Type"], ["drivetrain", "Engine/Drivetrain"],
                       ["vin", "VIN"],
                       ["certified", "Cert"],
-                      ["days", "Days"], ["subprime", "LTV"], ["recall", "Recall"],
-                    ].filter(([field]) => !(customerView && (field === "days" || field === "subprime"))).map(([field, label]) => (
+                      ["days", "Days"], ["subprime", "LTV"], ["recall", "Recall"], ["markup", "Markup"],
+                    ].filter(([field]) => !(customerView && (field === "days" || field === "subprime")) && !(field === "markup" && !showMarkup)).map(([field, label]) => (
                       <th key={field} className="lg-th" onClick={() => toggleSort(field)}
                         style={{
                           textAlign: "left", padding: "7px 5px", color: "#9A9C9E", fontWeight: 600, borderBottom: "1px solid #3A3F49",
@@ -2208,6 +2234,15 @@ export default function LotLedger() {
                           <span style={{ color: /open/i.test(r.recall) ? "#C1502E" : "#3FA796", fontWeight: 600 }}>{r.recall}</span>
                         )}
                       </td>
+                      {showMarkup && (
+                        <td className="lg-mono" style={{ padding: "4px 5px" }}>
+                          {!isNewVehicle(r) && r.markup !== null && r.markup !== undefined && (
+                            <span style={{ color: r.markup < 0 ? "#C1502E" : "#3FA796", fontWeight: 600 }}>
+                              {r.markup < 0 ? "-" : "+"}${Math.abs(r.markup).toLocaleString()}
+                            </span>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
