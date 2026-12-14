@@ -47,9 +47,12 @@ function parseMoney(v) {
 // their browser data.
 const APP_PASSWORD = "MMTROCKS";
 
-const PRICE_MARKUP = 2598; // LIST: $2,000 markup + $598 dealer/tag/title fee
-const BUMP_MARKUP = 4598;  // BUMP: LIST + another $2,000
-const NET_FEE = 598;       // NET: actual price + $598 dealer/tag/title fee (used cars)
+// The price comes from the AutoTrader.com List Price column, which already
+// includes the dealer/tag/title fees, so no fee is added on top of it.
+// NET = that price, LIST = NET + $2,000, BUMP = LIST + $2,000 (used cars only).
+const PRICE_MARKUP = 2000; // LIST: NET + $2,000
+const BUMP_MARKUP = 4000;  // BUMP: LIST + another $2,000
+const NET_FEE = 0;         // NET: AutoTrader list price as is (fees already included)
 function markUpPrice(price, isNew) {
   if (price === null) return null;
   return isNew ? price : price + PRICE_MARKUP; // no markup on new vehicles
@@ -857,8 +860,17 @@ function normalizeInventoryViewRow(row) {
   const certifiedVal = (getField(row, "certified") || "").toString();
   const stockVal = getField(row, "stock #") ?? "";
   const condition = realCondition(row) || (isNewStockNumber(stockVal) ? "new" : "used");
-  const resolvedPrice = parseMoney(getField(row, "price")) ?? parseMoney(getField(row, "pending price"));
+  // Price = AutoTrader.com List Price (fees already included). If a car has no
+  // AutoTrader price: new cars fall back to the vAuto Price; used cars show no
+  // price rather than a number that is missing the fees.
+  const atPrice = parseMoney(getField(row, "autotrader.com list price"));
+  const resolvedPrice = atPrice ?? (condition === "new" ? parseMoney(getField(row, "price")) : null);
   const recallVal = (getField(row, "carfax has manufacturer recall") || "").toString().trim();
+  // Optional columns: used automatically when they are added to the vAuto report.
+  const exteriorColor = (getField(row, "color") || "").toString().trim();
+  const interiorColor = (getField(row, "interior color") || "").toString().trim();
+  const engine = (getField(row, "engine") || "").toString().trim();
+  const drivetrainType = (getField(row, "drivetrain type") || getField(row, "drivetrain") || "").toString().trim();
   return {
     stock: stockVal,
     year,
@@ -867,7 +879,7 @@ function normalizeInventoryViewRow(row) {
     type: typeFromBody(getField(row, "body"), model),
     desc: (getField(row, "body") || "").toString(),
     status: "",
-    color: (getField(row, "color") || "").toString().trim(),
+    color: interiorColor ? `${exteriorColor} / ${interiorColor}` : exteriorColor,
     odometer: parseNum(getField(row, "odometer")),
     vin: (getField(row, "vin") || "").toString().trim().toUpperCase(),
     days: parseNum(getField(row, "age")),
@@ -877,7 +889,7 @@ function normalizeInventoryViewRow(row) {
     condition,
     certified: /^y/i.test(certifiedVal.trim()),
     recall: /^y/i.test(recallVal) ? "Open" : "",
-    drivetrain: "",
+    drivetrain: engine && drivetrainType ? `${engine}/${drivetrainType}` : (engine || drivetrainType),
     book: parseMoney(getField(row, "book")),
   };
 }
@@ -1441,9 +1453,9 @@ export default function LotLedger() {
   const scanDates = useMemo(() => Array.from(new Set(records.map((r) => r.scanDate).filter(Boolean))).sort().reverse(), [records]);
 
   // One source of truth for whichever used-car price the user is viewing.
-  // NET = actual sheet/Internet price + $598.
-  // LIST = NET + $2,000 (price + $2,598).
-  // BUMP = LIST + $2,000 (price + $4,598).
+  // NET = AutoTrader list price (fees already included).
+  // LIST = NET + $2,000.
+  // BUMP = LIST + $2,000 (NET + $4,000).
   // New vehicles receive no markup in any mode.
   function activePrice(r) {
     const storedList = parseMoney(r.price);
@@ -1464,7 +1476,7 @@ export default function LotLedger() {
 
     // Resolve the actual sheet/Internet price first. Older saved used records may
     // have the LIST price duplicated into rawPrice, so recover the base by
-    // subtracting the normal $2,598 LIST markup.
+    // subtracting the normal LIST markup.
     let basePrice = null;
     if (hasDistinctRaw) basePrice = raw;
     else if (storedList !== null) basePrice = Math.max(0, storedList - PRICE_MARKUP);
@@ -1978,10 +1990,10 @@ export default function LotLedger() {
                     <button
                       onClick={() => setPriceMode((m) => (m === "list" ? "bump" : m === "bump" ? "net" : "list"))}
                       title={priceMode === "list"
-                        ? "LIST: Internet price + $2,598. Tap for BUMP."
+                        ? "LIST: NET + $2,000. Tap for BUMP."
                         : priceMode === "bump"
-                          ? "BUMP: Internet price + $4,598. Tap for NET."
-                          : "NET: Internet price + $598. Tap for LIST."}
+                          ? "BUMP: NET + $4,000. Tap for NET."
+                          : "NET: AutoTrader list price (fees included). Tap for LIST."}
                       style={{
                         background: priceMode === "bump" ? "#3FA796" : priceMode === "list" ? "#D4A72C" : "#C1502E",
                         border: `1px solid ${priceMode === "bump" ? "#62C2B1" : priceMode === "list" ? "#F2C94C" : "#E06B4B"}`,
@@ -2030,10 +2042,10 @@ export default function LotLedger() {
                     <button
                       onClick={() => setPriceMode((m) => (m === "list" ? "bump" : m === "bump" ? "net" : "list"))}
                       title={priceMode === "list"
-                        ? "LIST: Internet price + $2,598. Tap for BUMP."
+                        ? "LIST: NET + $2,000. Tap for BUMP."
                         : priceMode === "bump"
-                          ? "BUMP: Internet price + $4,598. Tap for NET."
-                          : "NET: Internet price + $598. Tap for LIST."}
+                          ? "BUMP: NET + $4,000. Tap for NET."
+                          : "NET: AutoTrader list price (fees included). Tap for LIST."}
                       style={{
                         background: priceMode === "bump" ? "#3FA796" : priceMode === "list" ? "#D4A72C" : "#C1502E",
                         border: `1px solid ${priceMode === "bump" ? "#62C2B1" : priceMode === "list" ? "#F2C94C" : "#E06B4B"}`,
