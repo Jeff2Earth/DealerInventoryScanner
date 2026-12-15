@@ -2425,13 +2425,18 @@ export default function LotLedger() {
             edgeTouch.current.startY = e.touches[0].clientY;
             edgeTouch.current.startScrollTop = scrollRef.current.scrollTop;
             edgeTouch.current.lastY = e.touches[0].clientY;
+            edgeTouch.current.acc = 0;
           }}
           onTouchMove={(e) => {
             const y = e.touches[0].clientY;
             const dy = y - edgeTouch.current.startY;
             // Behave like normal touch scrolling: the spreadsheet rows move first,
             // and only what is left over moves the page (banner / upload bar).
-            let d = (edgeTouch.current.lastY ?? y) - y; // + = scroll down
+            // Accumulate sub-pixel finger movement so slow drags aren't rounded away
+            // (browsers round scrollTop, which stalled downward scrolling).
+            edgeTouch.current.acc = (edgeTouch.current.acc || 0) + ((edgeTouch.current.lastY ?? y) - y);
+            let d = Math.trunc(edgeTouch.current.acc); // + = scroll down
+            edgeTouch.current.acc -= d;
             edgeTouch.current.lastY = y;
             const tbl = tableRef.current;
             const pg = scrollRef.current;
