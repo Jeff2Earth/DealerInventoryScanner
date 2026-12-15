@@ -1211,6 +1211,7 @@ export default function LotLedger() {
   const [headerHeight, setHeaderHeight] = useState(0);
   const searchRef = useRef(null);
   const [tableMaxH, setTableMaxH] = useState(null);
+  const [searchStuck, setSearchStuck] = useState(false);
   const [isLandscape, setIsLandscape] = useState(() => window.innerWidth > window.innerHeight);
   const driveTokenClient = useRef(null);
   const driveAccessToken = useRef(null);
@@ -1718,6 +1719,24 @@ export default function LotLedger() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [totalCount > 0]);
 
+  // True once the page is scrolled far enough that the search block is
+  // pinned under the masthead (fully compressed).
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const check = () => {
+      const sb = searchRef.current;
+      if (!sb) return;
+      const stickTop = parseFloat(getComputedStyle(sb).top) || 0;
+      const stuck = sb.getBoundingClientRect().top <= stickTop + 4;
+      setSearchStuck((p) => (p === stuck ? p : stuck));
+    };
+    check();
+    el.addEventListener("scroll", check, { passive: true });
+    window.addEventListener("resize", check);
+    return () => { el.removeEventListener("scroll", check); window.removeEventListener("resize", check); };
+  }, [headerHeight, isLandscape, showFilters]);
+
   // Saves scroll position continuously (lightly throttled) so it's available
   // to restore if the page gets fully reloaded.
   useEffect(() => {
@@ -2115,6 +2134,7 @@ export default function LotLedger() {
                         color: priceMode === "list" ? "#1B1D22" : "#ECE7DC", fontWeight: 700, borderRadius: 6,
                         padding: "4px 8px", fontSize: 12.5, cursor: "pointer",
                         position: "absolute", left: 8, zIndex: 50,
+                        transform: searchStuck ? "translateY(2px)" : "none",
                       }}
                     >
                       {priceMode === "list" ? "LIST" : priceMode === "bump" ? "BUMP" : "NET"}
