@@ -2069,7 +2069,7 @@ export default function LotLedger() {
               background: "#24272E", padding: "10px 12px 4px",
               borderTopLeftRadius: 10, borderTopRightRadius: 10,
             }}>
-              <div style={{ position: "relative", maxWidth: 640, margin: "0 auto 4px", transform: "translateY(-2px)" }}>
+              <div style={{ position: "relative", maxWidth: 640, margin: "0 auto 4px", transform: "translateY(-4px)" }}>
                 <input
                   ref={searchInputRef}
                   className="lg-input"
