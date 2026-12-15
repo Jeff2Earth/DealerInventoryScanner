@@ -844,6 +844,31 @@ function normalizePricingViewRow(row) {
 // New-Used columns, so: Type comes from the Body text (then the model name),
 // Days comes straight from Age, and New/Used comes from the stock number.
 // Detected by having both a "Book" and an "Age" column.
+// Shortens a long engine description to e.g. "V6 4.0", "I4 2.5", "I4 1.5T",
+// "I4 2.5 Hyb" so the Engine/Drivetrain column stays narrow. The full text is
+// kept separately (engineText) so voice/typed search still finds "turbo",
+// "four cylinder", etc.
+function compactEngine(raw) {
+  const t = (raw || "").toString().replace(/[\u00AE\u2122]/g, "").replace(/\s+/g, " ").trim();
+  if (!t) return "";
+  if (/electric/i.test(t) && !/\d\.\d/.test(t)) return "Electric";
+  const disp = t.match(/(\d{1,2}\.\d)\s*([LT])?(?![A-Za-z])/i);
+  let config = "";
+  const lm = t.match(/\b([VIH])[- ]?(\d{1,2})\b/i);
+  if (lm) config = lm[1].toUpperCase() + lm[2];
+  else {
+    const cm = t.match(/\b(\d{1,2})[- ]?cyl(?:inder)?s?\b/i);
+    if (cm) config = (+cm[1] >= 3 && +cm[1] <= 5 ? "I" + cm[1] : cm[1] + "Cyl");
+  }
+  const turbo = /turbo|ecoboost/i.test(t) || (disp && /t/i.test(disp[2] || ""));
+  const parts = [];
+  if (config) parts.push(config);
+  if (disp) parts.push(disp[1] + (turbo ? "T" : ""));
+  else if (turbo) parts.push("Turbo");
+  if (/hybrid/i.test(t)) parts.push("Hyb");
+  return parts.join(" ") || t;
+}
+
 function typeFromBody(body, model) {
   const b = (body || "").toString();
   if (/pickup|crew\s?cab|double cab|crewmax|supercrew|extended cab|regular cab|access cab/i.test(b)) return "Truck";
@@ -868,9 +893,12 @@ function normalizeInventoryViewRow(row) {
   const recallVal = (getField(row, "carfax has manufacturer recall") || "").toString().trim();
   // Optional columns: used automatically when they are added to the vAuto report.
   const exteriorColor = (getField(row, "color") || "").toString().trim();
-  const interiorColor = (getField(row, "interior color") || "").toString().trim();
-  const engine = (getField(row, "engine") || "").toString().trim();
+  let interiorColor = (getField(row, "interior color") || "").toString().trim();
+  if (/^\d+$/.test(interiorColor)) interiorColor = ""; // vAuto sometimes puts a bare code number here
+  const engineText = (getField(row, "engine") || "").toString().trim();
+  const engine = compactEngine(engineText);
   const drivetrainType = (getField(row, "drivetrain type") || getField(row, "drivetrain") || "").toString().trim();
+  const ageVal = parseNum(getField(row, "age"));
   return {
     stock: stockVal,
     year,
@@ -882,13 +910,14 @@ function normalizeInventoryViewRow(row) {
     color: interiorColor ? `${exteriorColor} / ${interiorColor}` : exteriorColor,
     odometer: parseNum(getField(row, "odometer")),
     vin: (getField(row, "vin") || "").toString().trim().toUpperCase(),
-    days: parseNum(getField(row, "age")),
+    days: ageVal !== null ? ageVal : daysSince(getField(row, "inventory date")),
     price: markUpPrice(resolvedPrice, condition === "new"),
     rawPrice: resolvedPrice,
     priceMarked: true,
     condition,
     certified: /^y/i.test(certifiedVal.trim()),
     recall: /^y/i.test(recallVal) ? "Open" : "",
+    engineText,
     drivetrain: engine && drivetrainType ? `${engine}/${drivetrainType}` : (engine || drivetrainType),
     book: parseMoney(getField(row, "book")),
     // vAuto's own Markup column (can be negative). Used cars only; shown only
@@ -941,7 +970,8 @@ async function extractRows(file) {
   if (json.length && getField(json[0], "inventory date") !== undefined) {
     return json.map(normalizePricingViewRow).filter((r) => r.vin && !isStaleAllocation(r)).map(applyLoanerRule).filter(Boolean);
   }
-  if (json.length && getField(json[0], "book") !== undefined && getField(json[0], "age") !== undefined) {
+  if (json.length && (getField(json[0], "autotrader.com list price") !== undefined ||
+      (getField(json[0], "book") !== undefined && getField(json[0], "age") !== undefined))) {
     return json.map(normalizeInventoryViewRow).filter((r) => r.vin && !isStaleAllocation(r)).map(applyLoanerRule).filter(Boolean);
   }
   return json.map(normalizePricingRow).filter((r) => r.vin && !isStaleAllocation(r)).map(applyLoanerRule).filter(Boolean);
@@ -1128,6 +1158,13 @@ export default function LotLedger() {
   const scrollRef = useRef(null);
   const tableRef = useRef(null);
   const headRowRef = useRef(null);
+  // Columns the current report doesn't supply (no Age, Book or Recall data)
+  // are dropped automatically so they don't take up screen space.
+  const hasDays = useMemo(() => records.some((r) => r.days !== null && r.days !== undefined), [records]);
+  const hasLtv = useMemo(() => records.some((r) => !isNewVehicle(r) && r.book > 0), [records]);
+  const hasRecall = useMemo(() => records.some((r) => r.recall), [records]);
+  const showDays = !customerView && hasDays;
+  const showLtv = !customerView && hasLtv;
   // Secret: double-tap the word "Lot" in the banner to show/hide the Markup column.
   const [showMarkup, setShowMarkup] = useState(false);
   const lastLotTap = useRef(0);
@@ -1520,7 +1557,7 @@ export default function LotLedger() {
         const exteriorColor = r.color ? r.color.split(" / ")[0] : r.color;
         const haystack = [
           r.stock, r.year, r.make, r.model, r.type, r.desc, r.status, r.recall,
-          exteriorColor, getBasicColor(exteriorColor), r.drivetrain, getEngineSearchTerms(r.drivetrain), r.odometer, r.vin, r.days, activePrice(r), r.book, r.certified ? "certified" : "",
+          exteriorColor, getBasicColor(exteriorColor), r.drivetrain, r.engineText, getEngineSearchTerms(r.engineText || r.drivetrain), r.odometer, r.vin, r.days, activePrice(r), r.book, r.certified ? "certified" : "",
           isNewVehicle(r) ? "new" : "used pre-owned preowned",
         ]
           .filter((v) => v !== null && v !== undefined)
@@ -2149,12 +2186,12 @@ export default function LotLedger() {
                   <col style={{ width: "50px" }} />  {/* Odo */}
                   <col style={{ width: "62px" }} />  {/* Color */}
                   <col style={{ width: "42px" }} />  {/* Type */}
-                  <col style={{ width: "58px" }} />  {/* Engine/Drivetrain */}
+                  <col style={{ width: "66px" }} />  {/* Engine/Drivetrain */}
                   <col style={{ width: "90px" }} />  {/* VIN */}
                   <col style={{ width: "28px" }} />  {/* Cert */}
-                  {!customerView && <col style={{ width: "36px" }} /> /* Days */}
-                  {!customerView && <col style={{ width: "48px" }} /> /* LTV */}
-                  <col style={{ width: "48px" }} />  {/* Recall */}
+                  {showDays && <col style={{ width: "36px" }} /> /* Days */}
+                  {showLtv && <col style={{ width: "48px" }} /> /* LTV */}
+                  {hasRecall && <col style={{ width: "48px" }} /> /* Recall */}
                   {showMarkup && <col style={{ width: "62px" }} /> /* Markup (secret) */}
                 </colgroup>
                 <thead>
@@ -2165,7 +2202,7 @@ export default function LotLedger() {
                       ["vin", "VIN"],
                       ["certified", "Cert"],
                       ["days", "Days"], ["subprime", "LTV"], ["recall", "Recall"], ["markup", "Markup"],
-                    ].filter(([field]) => !(customerView && (field === "days" || field === "subprime")) && !(field === "markup" && !showMarkup)).map(([field, label]) => (
+                    ].filter(([field]) => !(field === "days" && !showDays) && !(field === "subprime" && !showLtv) && !(field === "recall" && !hasRecall) && !(field === "markup" && !showMarkup)).map(([field, label]) => (
                       <th key={field} className="lg-th" onClick={() => toggleSort(field)}
                         style={{
                           textAlign: "left", padding: "7px 5px", color: "#9A9C9E", fontWeight: 600, borderBottom: "1px solid #3A3F49",
@@ -2211,8 +2248,8 @@ export default function LotLedger() {
                       <td style={{ padding: "4px 5px", color: "#9A9C9E" }}>{r.drivetrain}</td>
                       <td className="lg-mono" style={{ padding: "4px 5px", fontSize: 12, wordBreak: "break-all" }}>{r.vin}</td>
                       <td style={{ padding: "4px 5px" }}>{r.certified ? "Yes" : ""}</td>
-                      {!customerView && <td className="lg-mono" style={{ padding: "4px 5px", color: "#9A9C9E" }}>{r.days ?? ""}</td>}
-                      {!customerView && (
+                      {showDays && <td className="lg-mono" style={{ padding: "4px 5px", color: "#9A9C9E" }}>{r.days ?? ""}</td>}
+                      {showLtv && (
                       <td className="lg-mono" style={{ padding: "4px 5px" }}>
                         {(() => {
                           const ratio = activeSubprimeRatio(r);
@@ -2229,11 +2266,13 @@ export default function LotLedger() {
                         })()}
                       </td>
                       )}
+                      {hasRecall && (
                       <td style={{ padding: "4px 5px" }}>
                         {r.recall && (
                           <span style={{ color: /open/i.test(r.recall) ? "#C1502E" : "#3FA796", fontWeight: 600 }}>{r.recall}</span>
                         )}
                       </td>
+                      )}
                       {showMarkup && (
                         <td className="lg-mono" style={{ padding: "4px 5px" }}>
                           {!isNewVehicle(r) && r.markup !== null && r.markup !== undefined && (
