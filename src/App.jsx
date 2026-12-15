@@ -1209,6 +1209,8 @@ export default function LotLedger() {
   }
   const headerRef = useRef(null);
   const [headerHeight, setHeaderHeight] = useState(0);
+  const searchRef = useRef(null);
+  const [tableMaxH, setTableMaxH] = useState(null);
   const [isLandscape, setIsLandscape] = useState(() => window.innerWidth > window.innerHeight);
   const driveTokenClient = useRef(null);
   const driveAccessToken = useRef(null);
@@ -1752,6 +1754,26 @@ export default function LotLedger() {
     return () => ro.disconnect();
   }, []);
 
+  // Size the table box to exactly the space left under the sticky masthead +
+  // search block, so the page can never scroll past the point where they stick
+  // (which let the table header slide up over the NET / Show buttons).
+  useLayoutEffect(() => {
+    const calc = () => {
+      const sb = searchRef.current;
+      const sh = sb ? sb.offsetHeight : 0;
+      const h = Math.floor(window.innerHeight - headerHeight - sh - 12);
+      setTableMaxH(h > 160 ? h : null);
+    };
+    calc();
+    window.addEventListener("resize", calc);
+    let ro;
+    if (searchRef.current && typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(calc);
+      ro.observe(searchRef.current);
+    }
+    return () => { window.removeEventListener("resize", calc); if (ro) ro.disconnect(); };
+  }, [headerHeight, showFilters, isLandscape]);
+
   // Preserve the perfect portrait position; landscape gets a tiny extra
   // clearance so the search bar cannot creep under the masthead.
   useEffect(() => {
@@ -1855,7 +1877,7 @@ export default function LotLedger() {
         @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
       `}</style>
 
-      <div style={{ padding: "10px 12px 0", display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ padding: "6px 12px 0", display: "flex", flexDirection: "column", gap: 6 }}>
         {/* Upload zone */}
         <div
           onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
@@ -1864,7 +1886,7 @@ export default function LotLedger() {
           style={{
             border: `1.5px dashed ${dragOver ? "#F2A93B" : "#3A3F49"}`,
             borderRadius: 10,
-            padding: "8px",
+            padding: "3px 6px",
             display: "flex",
             alignItems: "stretch",
             background: dragOver ? "#24272E" : "transparent",
@@ -1884,7 +1906,7 @@ export default function LotLedger() {
             onClick={openDrivePicker}
             style={{
               flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-              fontSize: 15.5, color: "#ECE7DC", cursor: "pointer", padding: "6px 4px",
+              fontSize: 15.5, color: "#ECE7DC", cursor: "pointer", padding: "3px 4px",
             }}
           >
             <Upload size={17} color="#F2A93B" style={{ flexShrink: 0 }} />
@@ -1897,7 +1919,7 @@ export default function LotLedger() {
             onClick={() => fileInputRef.current?.click()}
             style={{
               flex: 1, display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
-              fontSize: 15.5, color: "#ECE7DC", cursor: "pointer", padding: "6px 4px",
+              fontSize: 15.5, color: "#ECE7DC", cursor: "pointer", padding: "3px 4px",
             }}
           >
             <FileSpreadsheet size={17} color="#F2A93B" style={{ flexShrink: 0 }} />
@@ -2020,7 +2042,7 @@ export default function LotLedger() {
                 otherwise it only has room to stay stuck for a short
                 span before running out of container, which is why it
                 broke specifically at the very bottom of a long scroll. */}
-            <div className="lg-search-sticky" style={{
+            <div className="lg-search-sticky" ref={searchRef} style={{
               "--lg-header-height": `${headerHeight}px`,
               position: "sticky", top: headerHeight + (isLandscape ? 5 : 0), zIndex: 55,
               // Anchor to the measured masthead bottom. Landscape adds only 5px of clearance;
@@ -2250,7 +2272,7 @@ export default function LotLedger() {
                 const dy = e.touches[0].clientY - swipeCollapseTouch.current.startY;
                 if (dy < -12) setShowFilters(false); // swiped up — collapse the menu, don't fight the scroll itself
               }}
-              style={{ background: "#24272E", borderRadius: 10, overflow: "auto", maxHeight: showFilters ? "60vh" : "78vh", overscrollBehavior: "auto", WebkitOverflowScrolling: "touch" }}
+              style={{ background: "#24272E", borderRadius: 10, overflow: "auto", maxHeight: tableMaxH != null ? tableMaxH : (showFilters ? "60vh" : "78vh"), overscrollBehavior: "auto", WebkitOverflowScrolling: "touch" }}
             >
               <table style={{ width: "max-content", borderCollapse: "collapse", fontSize: 14.5, tableLayout: "fixed" }}>
                 <colgroup>
