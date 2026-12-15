@@ -1185,7 +1185,28 @@ export default function LotLedger() {
   const [pinnedW, setPinnedW] = useState(134);
   // Axis lock: once a finger drag is clearly vertical, sideways drift is cancelled
   // until the scrolling stops, so a diagonal swipe can't slide the columns.
-  const axisLock = useRef({ axis: null, x0: 0, y0: 0, left0: 0, down: false, timer: null });
+  const axisLock = useRef({ axis: null, x0: 0, y0: 0, left0: 0, down: false, timer: null, snapTimer: null });
+  // After sideways scrolling stops, glide to the nearest column edge so a column
+  // always rests exactly against the pinned Year/Model columns.
+  function snapToColumn(el) {
+    if (!el) return;
+    const ths = headRowRef.current ? [...headRowRef.current.children].slice(2) : [];
+    const max = Math.max(0, el.scrollWidth - el.clientWidth);
+    const targets = [0, max, ...ths.map((th) => Math.min(max, Math.max(0, th.offsetLeft - pinnedW)))];
+    let best = targets[0];
+    for (const t of targets) if (Math.abs(t - el.scrollLeft) < Math.abs(best - el.scrollLeft)) best = t;
+    if (Math.abs(best - el.scrollLeft) > 0.5) el.scrollTo({ left: best, behavior: "smooth" });
+  }
+  function queueSnap(el, ms) {
+    const a = axisLock.current;
+    clearTimeout(a.snapTimer);
+    a.snapTimer = setTimeout(() => { if (!a.down && a.axis !== "y") snapToColumn(el); }, ms);
+  }
+  function releaseAxisLock(el) {
+    const a = axisLock.current;
+    a.axis = null;
+    if (el) el.style.overflowX = "auto";
+  }
   const headerRef = useRef(null);
   const [headerHeight, setHeaderHeight] = useState(0);
   const [isLandscape, setIsLandscape] = useState(() => window.innerWidth > window.innerHeight);
@@ -2181,40 +2202,55 @@ export default function LotLedger() {
               onTouchStart={(e) => {
                 swipeCollapseTouch.current.startY = e.touches[0].clientY;
                 const a = axisLock.current;
-                clearTimeout(a.timer);
-                a.axis = null; a.down = true;
+                clearTimeout(a.timer); clearTimeout(a.snapTimer);
+                releaseAxisLock(e.currentTarget);
+                a.down = true;
                 a.x0 = e.touches[0].clientX; a.y0 = e.touches[0].clientY;
                 a.left0 = e.currentTarget.scrollLeft;
               }}
-              onTouchEnd={() => {
+              onTouchEnd={(e) => {
                 const a = axisLock.current;
+                const el = e.currentTarget;
                 a.down = false;
                 clearTimeout(a.timer);
-                a.timer = setTimeout(() => { a.axis = null; }, 250);
+                if (a.axis === "y") {
+                  // keep the columns locked until the vertical scroll has fully stopped
+                  a.timer = setTimeout(() => releaseAxisLock(el), 250);
+                } else {
+                  queueSnap(el, 140);
+                }
               }}
-              onTouchCancel={() => { axisLock.current.down = false; axisLock.current.axis = null; }}
+              onTouchCancel={(e) => { axisLock.current.down = false; releaseAxisLock(e.currentTarget); }}
               onScroll={(e) => {
                 const a = axisLock.current;
-                if (a.axis !== "y") return;
                 const el = e.currentTarget;
-                if (el.scrollLeft !== a.left0) el.scrollLeft = a.left0;
-                if (!a.down) {
-                  clearTimeout(a.timer);
-                  a.timer = setTimeout(() => { a.axis = null; }, 160);
+                if (a.axis === "y") {
+                  if (el.scrollLeft !== a.left0) el.scrollLeft = a.left0;
+                  if (!a.down) {
+                    clearTimeout(a.timer);
+                    a.timer = setTimeout(() => releaseAxisLock(el), 160);
+                  }
+                  return;
                 }
+                if (!a.down) queueSnap(el, 110);
               }}
               onTouchMove={(e) => {
                 const a = axisLock.current;
                 if (a.axis === null) {
                   const dx = e.touches[0].clientX - a.x0;
                   const dy = e.touches[0].clientY - a.y0;
-                  if (Math.abs(dx) > 8 || Math.abs(dy) > 8) a.axis = Math.abs(dy) > Math.abs(dx) ? "y" : "x";
+                  if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+                    // whichever way the finger is moving more decides the axis (same call the browser makes)
+                    a.axis = Math.abs(dy) > Math.abs(dx) ? "y" : "x";
+                    // vertical: switch sideways scrolling off outright for this gesture
+                    if (a.axis === "y") e.currentTarget.style.overflowX = "hidden";
+                  }
                 }
                 if (!showFilters) return;
                 const dy = e.touches[0].clientY - swipeCollapseTouch.current.startY;
                 if (dy < -12) setShowFilters(false); // swiped up — collapse the menu, don't fight the scroll itself
               }}
-              style={{ background: "#24272E", borderRadius: 10, overflow: "auto", maxHeight: showFilters ? "60vh" : "78vh", overscrollBehavior: "auto", WebkitOverflowScrolling: "touch", scrollSnapType: "x mandatory", scrollPaddingLeft: pinnedW }}
+              style={{ background: "#24272E", borderRadius: 10, overflow: "auto", maxHeight: showFilters ? "60vh" : "78vh", overscrollBehavior: "auto", WebkitOverflowScrolling: "touch" }}
             >
               <table style={{ width: "max-content", borderCollapse: "collapse", fontSize: 14.5, tableLayout: "fixed" }}>
                 <colgroup>
@@ -2246,7 +2282,7 @@ export default function LotLedger() {
                       <th key={field} className="lg-th" onClick={() => toggleSort(field)}
                         style={{
                           textAlign: "left", padding: "7px 5px", color: "#9A9C9E", fontWeight: 600, borderBottom: "1px solid #3A3F49",
-                          ...(stickyLefts[field] !== undefined ? { position: "sticky", left: stickyLefts[field], zIndex: 3, background: "#1F2228" } : { scrollSnapAlign: "start" }),
+                          ...(stickyLefts[field] !== undefined ? { position: "sticky", left: stickyLefts[field], zIndex: 3, background: "#1F2228" } : {}),
                           ...(field === "model" ? { borderRight: "1px solid #3A3F49" } : {}),
                         }}>
                         {label} <SortIcon field={field} />
