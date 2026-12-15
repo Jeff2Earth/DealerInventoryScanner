@@ -2424,10 +2424,23 @@ export default function LotLedger() {
           onTouchStart={(e) => {
             edgeTouch.current.startY = e.touches[0].clientY;
             edgeTouch.current.startScrollTop = scrollRef.current.scrollTop;
+            edgeTouch.current.lastY = e.touches[0].clientY;
           }}
           onTouchMove={(e) => {
-            const dy = e.touches[0].clientY - edgeTouch.current.startY;
-            scrollRef.current.scrollTop = edgeTouch.current.startScrollTop - dy;
+            const y = e.touches[0].clientY;
+            const dy = y - edgeTouch.current.startY;
+            // Behave like normal touch scrolling: the spreadsheet rows move first,
+            // and only what is left over moves the page (banner / upload bar).
+            let d = (edgeTouch.current.lastY ?? y) - y; // + = scroll down
+            edgeTouch.current.lastY = y;
+            const tbl = tableRef.current;
+            const pg = scrollRef.current;
+            if (tbl && d !== 0) {
+              const before = tbl.scrollTop;
+              tbl.scrollTop = before + d;
+              d -= tbl.scrollTop - before;
+            }
+            if (d !== 0) pg.scrollTop = pg.scrollTop + d;
             if (!showFilters && dy > 12) setShowFilters(true); // side-scroll down reveals the menu
           }}
           style={{
