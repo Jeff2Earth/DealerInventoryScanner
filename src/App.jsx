@@ -1999,7 +1999,7 @@ export default function LotLedger() {
 
       {/* Header */}
       <div ref={headerRef} style={{ background: "#000000", padding: "20px 16px 0", textAlign: "center", position: "sticky", top: 0, zIndex: 60 }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, transform: "translateY(-3px)" }}>
           <Gauge size={22} color="#E8C468" />
           <h1 className="lg-display" style={{ fontSize: 21, fontWeight: 700, margin: 0, letterSpacing: 2, color: "#E8C468", textTransform: "uppercase" }}>
             The{" "}
