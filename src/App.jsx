@@ -950,21 +950,12 @@ function isStaleAllocation(r) {
 // trade-in taken on a purchased T-number vehicle — already a normal used
 // car ready for sale, not a loaner. These are always included, with or
 // without a price, and aren't forced to "used" (they already are).
-// Used cars are only listed when they have a price (new cars are always listed).
-function isListable(r) {
-  if (isNewVehicle(r)) return true;
-  return (r.rawPrice ?? r.price) !== null && (r.rawPrice ?? r.price) !== undefined;
-}
-
 function applyLoanerRule(r) {
   const stock = (r.stock || "").toString().trim();
-  let out = r;
-  if (/^T/i.test(stock) && !/[A-Za-z]$/.test(stock)) {
-    // "T" loaner (a trade-in off a T-number ending in a letter is not a loaner)
-    if (r.price === null || r.price === undefined) return null;
-    out = { ...r, condition: "used" };
-  }
-  return isListable(out) ? out : null;
+  if (!/^T/i.test(stock)) return r;
+  if (/[A-Za-z]$/.test(stock)) return r; // trade-in off a T-number — not a loaner
+  if (r.price === null || r.price === undefined) return null;
+  return { ...r, condition: "used" };
 }
 
 async function extractRows(file) {
@@ -1563,7 +1554,6 @@ export default function LotLedger() {
 
   const filtered = useMemo(() => {
     let out = records.filter((r) => {
-      if (!isListable(r)) return false;
       if (filters.search) {
         const groups = parseSearchGroups(filters.search);
         const exteriorColor = r.color ? r.color.split(" / ")[0] : r.color;
@@ -1646,7 +1636,7 @@ export default function LotLedger() {
     return out;
   }, [records, filters, sortField, sortDir, priceMode]);
 
-  const totalCount = useMemo(() => records.filter(isListable).length, [records]);
+  const totalCount = records.length;
 
   useEffect(() => {
     loadDriveScript();
