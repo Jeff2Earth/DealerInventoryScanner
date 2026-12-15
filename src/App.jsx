@@ -1000,7 +1000,7 @@ function recordsToCSV(records) {
 // Year / Make / Stock / Model stay pinned on the left while the rest of the
 // table scrolls sideways. These offsets are the running total of the first
 // columns' widths in <colgroup> (34, 40, 44), so change them together.
-const STICKY_LEFT = { year: 0, make: 34, stock: 74, model: 118 };
+const STICKY_LEFT = { year: 0, model: 34 };
 function stickyCell(left) {
   return { position: "sticky", left, zIndex: 2, background: "inherit" };
 }
@@ -1663,14 +1663,14 @@ export default function LotLedger() {
     }
   }, [filters, sortField, sortDir, showFilters, priceMode, customerView]);
 
-  // Pinned columns (Year/Make/Stock/Model): measure their real rendered widths
-  // so each one sticks exactly against the previous one (no gap or overlap).
+  // Pinned columns (Year, Model): measure the Year column's real rendered width
+  // so Model sticks exactly against it (no gap or overlap).
   useLayoutEffect(() => {
     const cells = headRowRef.current?.children;
-    if (!cells || cells.length < 4) return;
-    const w = [0, 1, 2].map((i) => cells[i].getBoundingClientRect().width);
-    const next = { year: 0, make: w[0], stock: w[0] + w[1], model: w[0] + w[1] + w[2] };
-    setStickyLefts((prev) => (Math.abs(prev.make - next.make) < 0.25 && Math.abs(prev.stock - next.stock) < 0.25 && Math.abs(prev.model - next.model) < 0.25 ? prev : next));
+    if (!cells || cells.length < 2) return;
+    const w0 = cells[0].getBoundingClientRect().width;
+    const next = { year: 0, model: w0 };
+    setStickyLefts((prev) => (Math.abs(prev.model - next.model) < 0.25 ? prev : next));
   });
 
   // Restores scroll position once, after the list has rendered — needs a
@@ -2181,9 +2181,9 @@ export default function LotLedger() {
               <table style={{ width: "max-content", borderCollapse: "collapse", fontSize: 14.5, tableLayout: "fixed" }}>
                 <colgroup>
                   <col style={{ width: "34px" }} />  {/* Year */}
-                  <col style={{ width: "40px" }} />  {/* Make */}
-                  <col style={{ width: "44px" }} />  {/* Stock */}
                   <col style={{ width: "100px" }} /> {/* Model */}
+                  <col style={{ width: "44px" }} />  {/* Stock */}
+                  <col style={{ width: "40px" }} />  {/* Make */}
                   <col style={{ width: "62px" }} />  {/* Price */}
                   <col style={{ width: "50px" }} />  {/* Odo */}
                   <col style={{ width: "62px" }} />  {/* Color */}
@@ -2199,7 +2199,7 @@ export default function LotLedger() {
                 <thead>
                   <tr ref={headRowRef} style={{ position: "sticky", top: 0, background: "#1F2228", zIndex: 56 }}>
                     {[
-                      ["year", "Year"], ["make", "Make"], ["stock", "Stock"], ["model", "Model"],
+                      ["year", "Year"], ["model", "Model"], ["stock", "Stock"], ["make", "Make"],
                       ["price", "Price"], ["odometer", "Odo"], ["color", "Color"], ["type", "Type"], ["drivetrain", "Engine/Drivetrain"],
                       ["vin", "VIN"],
                       ["certified", "Cert"],
@@ -2220,8 +2220,13 @@ export default function LotLedger() {
                   {filtered.map((r, i) => (
                     <tr key={r.vin + r.scanDate + i} className="lg-row" style={{ background: i % 2 ? "#22252B" : "#24272E" }}>
                       <td style={{ padding: "4px 5px", ...stickyCell(0) }}>{r.year}</td>
-                      <td style={{ padding: "4px 5px", whiteSpace: "nowrap", ...stickyCell(stickyLefts.make) }}>{r.make}</td>
-                      <td className="lg-mono" style={{ padding: "4px 5px", ...stickyCell(stickyLefts.stock) }}>
+                      <td style={{ padding: "4px 5px", ...stickyCell(stickyLefts.model), borderRight: "1px solid #3A3F49" }}>
+                        {modelLineBreakParts(r.model).map((part, pi) => (
+                          <span key={pi}>{pi > 0 && <br />}{part}</span>
+                        ))}
+                        <div style={{ color: "#6B6D70", fontSize: 13 }}>{r.desc}</div>
+                      </td>
+                      <td className="lg-mono" style={{ padding: "4px 5px" }}>
                         <a
                           href={`https://www.miltonmartintoyota.com/${isNewVehicle(r) ? "new-vehicles" : "used-vehicles"}/?q=${encodeURIComponent(r.stock)}`}
                           target="_blank"
@@ -2231,12 +2236,7 @@ export default function LotLedger() {
                           {r.stock}
                         </a>
                       </td>
-                      <td style={{ padding: "4px 5px", ...stickyCell(stickyLefts.model), borderRight: "1px solid #3A3F49" }}>
-                        {modelLineBreakParts(r.model).map((part, pi) => (
-                          <span key={pi}>{pi > 0 && <br />}{part}</span>
-                        ))}
-                        <div style={{ color: "#6B6D70", fontSize: 13 }}>{r.desc}</div>
-                      </td>
+                      <td style={{ padding: "4px 5px", whiteSpace: "nowrap" }}>{r.make}</td>
                       <td className="lg-mono" style={{ padding: "4px 5px" }}>{activePrice(r) !== null ? `$${activePrice(r).toLocaleString()}` : ""}</td>
                       <td className="lg-mono" style={{ padding: "4px 5px" }}>{r.odometer?.toLocaleString?.() ?? ""}</td>
                       <td style={{ padding: "4px 5px" }}>
