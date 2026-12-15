@@ -2440,12 +2440,21 @@ export default function LotLedger() {
             edgeTouch.current.lastY = y;
             const tbl = tableRef.current;
             const pg = scrollRef.current;
-            if (tbl && d !== 0) {
+            const moveTable = () => {
+              if (!tbl || d === 0) return;
               const before = tbl.scrollTop;
               tbl.scrollTop = before + d;
               d -= tbl.scrollTop - before;
-            }
-            if (d !== 0) pg.scrollTop = pg.scrollTop + d;
+            };
+            const movePage = () => {
+              if (d === 0) return;
+              const before = pg.scrollTop;
+              pg.scrollTop = before + d;
+              d -= pg.scrollTop - before;
+            };
+            if (d > 0) { movePage(); moveTable(); }   // finger up: collapse upload bar first, then rows
+            else { moveTable(); movePage(); }          // finger down: rows first, then reveal bar
+            if (dy < -12) setShowFilters(false);       // finger up also collapses the menu
             if (!showFilters && dy > 12) setShowFilters(true); // side-scroll down reveals the menu
           }}
           style={{
