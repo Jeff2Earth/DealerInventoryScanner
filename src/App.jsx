@@ -47,15 +47,15 @@ function parseMoney(v) {
 // their browser data.
 const APP_PASSWORD = "MMTROCKS";
 
-// The price comes from the AutoTrader.com List Price column, which already
-// includes the dealer/tag/title fees, so no fee is added on top of it.
-// NET = that price, LIST = NET + $2,000, BUMP = LIST + $2,000 (used cars only).
+// The price comes from the vAuto "Price" column. NET = Price + $598 (fees),
+// LIST = NET + $2,000, BUMP = NET + $4,000 (used cars only; new cars unmarked).
 const PRICE_MARKUP = 2000; // LIST: NET + $2,000
 const BUMP_MARKUP = 4000;  // BUMP: LIST + another $2,000
-const NET_FEE = 0;         // NET: AutoTrader list price as is (fees already included)
-function markUpPrice(price, isNew) {
+const NET_FEE = 598;       // NET: vAuto Price + $598 fees
+function markUpPrice(price, isNew, noFee = false) {
   if (price === null) return null;
-  return isNew ? price : price + PRICE_MARKUP; // no markup on new vehicles
+  // no fee/markup on new vehicles; AutoTrader-fallback prices already include fees
+  return isNew ? price : price + (noFee ? 0 : NET_FEE) + PRICE_MARKUP;
 }
 
 // This is a Loan-to-Value (LTV) proxy, expressed the way banks actually
@@ -885,11 +885,13 @@ function normalizeInventoryViewRow(row) {
   const certifiedVal = (getField(row, "certified") || "").toString();
   const stockVal = getField(row, "stock #") ?? "";
   const condition = realCondition(row) || (isNewStockNumber(stockVal) ? "new" : "used");
-  // Price = AutoTrader.com List Price (fees already included). If a car has no
-  // AutoTrader price: new cars fall back to the vAuto Price; used cars show no
-  // price rather than a number that is missing the fees.
+  // Price = the vAuto "Price" column (NET adds $598 for used cars at display time).
+  // If a car has no Price, fall back to the AutoTrader.com List Price, which
+  // already includes fees, so no $598 is added to it (noFee).
+  const vPrice = parseMoney(getField(row, "price"));
   const atPrice = parseMoney(getField(row, "autotrader.com list price"));
-  const resolvedPrice = atPrice ?? (condition === "new" ? parseMoney(getField(row, "price")) : null);
+  const noFee = !(vPrice !== null && vPrice > 0) && atPrice !== null;
+  const resolvedPrice = noFee ? atPrice : vPrice;
   const recallVal = (getField(row, "carfax has manufacturer recall") || "").toString().trim();
   // Optional columns: used automatically when they are added to the vAuto report.
   const exteriorColor = (getField(row, "color") || "").toString().trim();
@@ -913,8 +915,9 @@ function normalizeInventoryViewRow(row) {
     // Days on the lot: the Age column if the report has it, else Inventory Date,
     // else (for now) the Valuation date column counted up to today.
     days: ageVal !== null ? ageVal : (daysSince(getField(row, "inventory date")) ?? daysSince(getField(row, "valuation"))),
-    price: markUpPrice(resolvedPrice, condition === "new"),
+    price: markUpPrice(resolvedPrice, condition === "new", noFee),
     rawPrice: resolvedPrice,
+    noFee,
     priceMarked: true,
     condition,
     certified: /^y/i.test(certifiedVal.trim()),
@@ -1104,7 +1107,7 @@ export default function LotLedger() {
       const healed = parsed.map((r) => {
         const condition = r.condition || (isNewStockNumber(r.stock) ? "new" : "used");
         const price = r.priceMarked ? r.price : markUpPrice(r.price, condition === "new");
-        const rawPrice = r.rawPrice ?? (price === null ? null : condition === "new" ? price : price - PRICE_MARKUP);
+        const rawPrice = r.rawPrice ?? (price === null ? null : condition === "new" ? price : price - PRICE_MARKUP - (r.noFee ? 0 : NET_FEE));
         return {
           ...r,
           make: shortenMake(r.make),
@@ -1537,14 +1540,15 @@ export default function LotLedger() {
   const scanDates = useMemo(() => Array.from(new Set(records.map((r) => r.scanDate).filter(Boolean))).sort().reverse(), [records]);
 
   // One source of truth for whichever used-car price the user is viewing.
-  // NET = AutoTrader list price (fees already included).
+  // NET = vAuto Price + $598.
   // LIST = NET + $2,000.
-  // BUMP = LIST + $2,000 (NET + $4,000).
+  // BUMP = NET + $4,000.
   // New vehicles receive no markup in any mode.
   function activePrice(r) {
     const storedList = parseMoney(r.price);
     const raw = parseMoney(r.rawPrice);
     const stock = (r.stock || "").toString().trim();
+    const fee = r.noFee ? 0 : NET_FEE; // AutoTrader-fallback prices already include fees
 
     // If import preserved two genuinely different values, rawPrice is the
     // actual sheet price and r.price is the normal LIST price.
@@ -1563,12 +1567,12 @@ export default function LotLedger() {
     // subtracting the normal LIST markup.
     let basePrice = null;
     if (hasDistinctRaw) basePrice = raw;
-    else if (storedList !== null) basePrice = Math.max(0, storedList - PRICE_MARKUP);
+    else if (storedList !== null) basePrice = Math.max(0, storedList - PRICE_MARKUP - fee);
     else if (raw !== null) basePrice = raw;
 
     if (basePrice === null) return null;
-    if (priceMode === "net") return basePrice + NET_FEE;
-    return basePrice + (priceMode === "bump" ? BUMP_MARKUP : PRICE_MARKUP);
+    if (priceMode === "net") return basePrice + fee;
+    return basePrice + fee + (priceMode === "bump" ? BUMP_MARKUP : PRICE_MARKUP);
   }
 
   // LTV follows the currently selected used-car price mode:
@@ -2127,7 +2131,7 @@ export default function LotLedger() {
                         ? "LIST: NET + $2,000. Tap for BUMP."
                         : priceMode === "bump"
                           ? "BUMP: NET + $4,000. Tap for NET."
-                          : "NET: AutoTrader list price (fees included). Tap for LIST."}
+                          : "NET: Price + $598. Tap for LIST."}
                       style={{
                         background: priceMode === "bump" ? "#3FA796" : priceMode === "list" ? "#D4A72C" : "#C1502E",
                         border: `1px solid ${priceMode === "bump" ? "#62C2B1" : priceMode === "list" ? "#F2C94C" : "#E06B4B"}`,
@@ -2180,7 +2184,7 @@ export default function LotLedger() {
                         ? "LIST: NET + $2,000. Tap for BUMP."
                         : priceMode === "bump"
                           ? "BUMP: NET + $4,000. Tap for NET."
-                          : "NET: AutoTrader list price (fees included). Tap for LIST."}
+                          : "NET: Price + $598. Tap for LIST."}
                       style={{
                         background: priceMode === "bump" ? "#3FA796" : priceMode === "list" ? "#D4A72C" : "#C1502E",
                         border: `1px solid ${priceMode === "bump" ? "#62C2B1" : priceMode === "list" ? "#F2C94C" : "#E06B4B"}`,
