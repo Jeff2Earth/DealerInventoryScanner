@@ -2171,7 +2171,7 @@ export default function LotLedger() {
                     <input className="lg-input" type="number" placeholder="Price max ($)" value={filters.priceMax}
                       onChange={(e) => setFilters((f) => ({ ...f, priceMax: e.target.value }))} />
                   </div>
-                  <div style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", justifyContent: "center", gap: 16, marginTop: 2, marginLeft: 32, width: "calc(100% - 32px)", paddingLeft: 66, boxSizing: "border-box", flexWrap: "wrap", position: "relative" }}>
+                  <div style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", justifyContent: "flex-start", gap: 0, marginTop: 2, marginLeft: 32, width: "calc(100% - 32px)", paddingLeft: 52, paddingRight: 60, boxSizing: "border-box", flexWrap: "wrap", position: "relative" }}>
                     <button
                       onClick={() => setPriceMode((m) => (m === "list" ? "bump" : m === "bump" ? "net" : "list"))}
                       title={priceMode === "list"
@@ -2194,7 +2194,7 @@ export default function LotLedger() {
                         ...f,
                         condition: f.condition === "all" ? "used" : f.condition === "used" ? "new" : "all",
                       }))}
-                      style={{ background: "none", border: "1px solid #3A3F49", color: "#9A9C9E", borderRadius: 6, padding: "5px 10px", fontSize: 13.5, cursor: "pointer" }}
+                      style={{ background: "none", border: "1px solid #3A3F49", color: "#9A9C9E", borderRadius: 6, padding: "5px 10px", fontSize: 13.5, cursor: "pointer", margin: "0 auto" }}
                     >
                       {filters.condition === "all" ? "All" : filters.condition === "used" ? "Used" : "New"}
                     </button>
