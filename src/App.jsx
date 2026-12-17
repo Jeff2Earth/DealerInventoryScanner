@@ -914,7 +914,7 @@ function normalizeInventoryViewRow(row) {
     vin: (getField(row, "vin") || "").toString().trim().toUpperCase(),
     // Days on the lot: the Age column if the report has it, else Inventory Date,
     // else (for now) the Valuation date column counted up to today.
-    days: ageVal !== null ? ageVal : (daysSince(getField(row, "inventory date")) ?? daysSince(getField(row, "valuation"))),
+    days: ageVal !== null ? ageVal : (daysSince(getField(row, "inventory date")) ?? daysSince(getField(row, "last $ change") ?? getField(row, "valuation"))),
     price: markUpPrice(resolvedPrice, condition === "new", noFee),
     rawPrice: resolvedPrice,
     noFee,
@@ -924,7 +924,7 @@ function normalizeInventoryViewRow(row) {
     recall: /^y/i.test(recallVal) ? "Open" : "",
     engineText,
     drivetrain: engine && drivetrainType ? `${engine}/${drivetrainType}` : (engine || drivetrainType),
-    book: parseMoney(getField(row, "book")),
+    book: parseMoney(getField(row, "j.d. power trade in") ?? getField(row, "jd power trade in") ?? getField(row, "book")),
     // vAuto's own Markup column (can be negative). Used cars only; shown only
     // after the secret double-tap on "Lot" in the banner.
     markup: condition === "used" ? parseMoney(getField(row, "markup")) : null,
@@ -1152,10 +1152,6 @@ export default function LotLedger() {
     return ["list", "bump", "net"].includes(savedMode) ? savedMode : "list";
   });
   const [showFilters, setShowFilters] = useState(() => loadUIState().showFilters ?? false);
-  // Client View hides the internal-only columns (Days, LTV) so the screen
-  // can be turned toward a customer.
-  // Client View always starts ON when the app opens (tap the button to show Days and LTV).
-  const [customerView, setCustomerView] = useState(true);
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [exportHref, setExportHref] = useState(null);
   const [exportName, setExportName] = useState("");
@@ -1168,8 +1164,8 @@ export default function LotLedger() {
   const hasDays = useMemo(() => records.some((r) => r.days !== null && r.days !== undefined), [records]);
   const hasLtv = useMemo(() => records.some((r) => !isNewVehicle(r) && r.book > 0), [records]);
   const hasRecall = useMemo(() => records.some((r) => r.recall), [records]);
-  const showDays = !customerView && hasDays;
-  const showLtv = !customerView && hasLtv;
+  const showDays = hasDays;
+  const showLtv = hasLtv;
   // Secret: double-tap the word "Lot" in the banner to show/hide the Markup column.
   const [showMarkup, setShowMarkup] = useState(false);
   const lastLotTap = useRef(0);
@@ -1544,7 +1540,8 @@ export default function LotLedger() {
   // LIST = NET + $2,000.
   // BUMP = NET + $4,000.
   // New vehicles receive no markup in any mode.
-  function activePrice(r) {
+  function activePrice(r, modeOverride) {
+    const mode = modeOverride || priceMode;
     const storedList = parseMoney(r.price);
     const raw = parseMoney(r.rawPrice);
     const stock = (r.stock || "").toString().trim();
@@ -1571,19 +1568,20 @@ export default function LotLedger() {
     else if (raw !== null) basePrice = raw;
 
     if (basePrice === null) return null;
-    if (priceMode === "net") return basePrice + fee;
-    return basePrice + fee + (priceMode === "bump" ? BUMP_MARKUP : PRICE_MARKUP);
+    if (mode === "net") return basePrice + fee;
+    return basePrice + fee + (mode === "bump" ? BUMP_MARKUP : PRICE_MARKUP);
   }
 
-  // LTV follows the currently selected used-car price mode:
-  // selected price ÷ Book value (Book comes straight from the vAuto export).
+  // LTV = NET price × 1.07 ÷ J.D. Power trade-in (see below).
   // New vehicles intentionally show no LTV/SubP value.
   function activeSubprimeRatio(r) {
     if (isNewVehicle(r)) return null;
     if (r.book === null || r.book === undefined || r.book === 0) return null;
-    const price = activePrice(r);
+    // LTV = NET sales price + 7% (sales tax) ÷ J.D. Power trade-in. Always uses
+    // the NET price, whichever of NET / LIST / BUMP is being displayed.
+    const price = activePrice(r, "net");
     if (price === null || price === undefined) return null;
-    return price / r.book;
+    return (price * 1.07) / r.book;
   }
 
   const filtered = useMemo(() => {
@@ -1690,12 +1688,12 @@ export default function LotLedger() {
     try {
       const prev = loadUIState();
       localStorage.setItem("lot-ledger-ui-state", JSON.stringify({
-        ...prev, filters, sortField, sortDir, showFilters, priceMode, customerView,
+        ...prev, filters, sortField, sortDir, showFilters, priceMode,
       }));
     } catch {
       // Storage can fail (quota, private browsing); losing this is fine.
     }
-  }, [filters, sortField, sortDir, showFilters, priceMode, customerView]);
+  }, [filters, sortField, sortDir, showFilters, priceMode]);
 
   // Pinned columns (Year, Model): measure the Year column's real rendered width
   // so Model sticks exactly against it (no gap or overlap).
@@ -2203,19 +2201,6 @@ export default function LotLedger() {
                       style={{ background: "none", border: "1px solid #3A3F49", color: "#9A9C9E", borderRadius: 6, padding: "5px 10px", fontSize: 13.5, cursor: "pointer" }}
                     >
                       {filters.condition === "all" ? "All" : filters.condition === "used" ? "Used" : "New"}
-                    </button>
-                    <button
-                      onClick={() => setCustomerView((v) => !v)}
-                      title={customerView ? "Client View is ON: Days and LTV are hidden. Tap to show them." : "Tap to hide Days and LTV before showing a client."}
-                      style={{
-                        background: customerView ? "#3FA796" : "none",
-                        border: `1px solid ${customerView ? "#62C2B1" : "#3A3F49"}`,
-                        color: customerView ? "#12211E" : "#9A9C9E",
-                        fontWeight: customerView ? 700 : 400,
-                        borderRadius: 6, padding: "5px 10px", fontSize: 13.5, cursor: "pointer",
-                      }}
-                    >
-                      Client View
                     </button>
                     <button
                       onClick={() => setFilters({
