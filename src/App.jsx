@@ -1574,9 +1574,8 @@ export default function LotLedger() {
   function activeSubprimeRatio(r) {
     if (isNewVehicle(r)) return null;
     if (r.book === null || r.book === undefined || r.book === 0) return null;
-    // LTV = NET sales price + 7% (sales tax) ÷ J.D. Power trade-in. Always uses
-    // the NET price, whichever of NET / LIST / BUMP is being displayed.
-    const price = activePrice(r, "net");
+    // LTV = selected price (NET / LIST / BUMP) + 7% (sales tax) ÷ J.D. Power trade-in.
+    const price = activePrice(r);
     if (price === null || price === undefined) return null;
     return (price * 1.07) / r.book;
   }
