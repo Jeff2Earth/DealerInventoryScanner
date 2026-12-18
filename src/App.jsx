@@ -447,6 +447,10 @@ function parseVoiceTranscript(transcript, voiceLang) {
   }
 
   patch.search = t.replace(/\s+/g, " ").trim();
+  // A mileage question is about pre-owned cars (new cars have almost no miles),
+  // so unless "new" was said, show used only.
+  if (patch.odoMax && !patch.condition) patch.condition = "used";
+
   return patch;
 }
 
@@ -1653,8 +1657,13 @@ export default function LotLedger() {
         if (bv === null) return -1;
         return sortDir === "asc" ? av - bv : bv - av;
       }
-      if (av === null || av === undefined) av = typeof bv === "number" ? -Infinity : "";
-      if (bv === null || bv === undefined) bv = typeof av === "number" ? -Infinity : "";
+      // Blank values (no price, no mileage, etc.) always sink to the bottom,
+      // in either sort direction — never a pile of blanks at the top.
+      const blank = (v) => v === null || v === undefined || v === "" || (typeof v === "number" && Number.isNaN(v)) || (sortField === "price" && v <= 0);
+      const ab = blank(av), bb = blank(bv);
+      if (ab && bb) return 0;
+      if (ab) return 1;
+      if (bb) return -1;
       if (typeof av === "string") av = av.toLowerCase();
       if (typeof bv === "string") bv = bv.toLowerCase();
       if (av < bv) return sortDir === "asc" ? -1 : 1;
